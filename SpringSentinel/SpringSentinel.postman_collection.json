@@ -10,69 +10,39 @@
       "value": "http://localhost:8080"
     },
     {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
       "key": "jwtToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "postId",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "botId",
       "value": ""
     }
   ],
   "item": [
     {
-      "name": "Authentication APIs",
+      "name": "Authentication",
       "item": [
         {
           "name": "Register User",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "pm.collectionVariables.set('jwtToken', jsonData.token);"
-                ]
-              }
-            }
-          ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"test123\",\n  \"isPremium\": false\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/register",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "register"
-              ]
-            }
-          }
-        },
-        {
-          "name": "Login User",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "pm.collectionVariables.set('jwtToken', jsonData.token);"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/register",
             "header": [
               {
                 "key": "Content-Type",
@@ -82,34 +52,28 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"test123\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/login",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "login"
-              ]
             }
-          }
-        }
-      ]
-    },
-    {
-      "name": "User APIs",
-      "item": [
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('jwtToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
         {
-          "name": "Create User",
+          "name": "Login User",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -117,56 +81,67 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"john\",\n  \"password\": \"john123\",\n  \"isPremium\": true\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users"
-              ]
+              "raw": "{\n  \"username\": \"testuser\",\n  \"password\": \"test123\"\n}"
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('jwtToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Get User By ID",
+          "name": "Login Admin",
           "request": {
-            "method": "GET",
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{baseUrl}}/api/users/1",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "1"
-              ]
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"{{adminPassword}}\"\n}"
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('adminToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Bot APIs",
+      "name": "Bots",
       "item": [
         {
           "name": "Create Bot",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/bots",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
+                "value": "Bearer {{adminToken}}"
               },
               {
                 "key": "Content-Type",
@@ -175,52 +150,46 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"SentinelBot\",\n  \"personaDescription\": \"AI moderation bot that prevents spam and abusive behavior.\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/bots",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "bots"
-              ]
+              "raw": "{\n  \"name\": \"SentinelBot\",\n  \"personaDescription\": \"Helpful bot\"\n}"
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('botId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Get Bot By ID",
           "request": {
             "method": "GET",
+            "url": "{{baseUrl}}/api/bots/{{botId}}",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
+                "value": "Bearer {{adminToken}}"
               }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/bots/1",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "bots",
-                "1"
-              ]
-            }
+            ]
           }
         }
       ]
     },
     {
-      "name": "Post APIs",
+      "name": "Posts and Comments",
       "item": [
         {
           "name": "Create Post",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/posts",
             "header": [
               {
                 "key": "Authorization",
@@ -233,28 +202,46 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"authorId\": 1,\n  \"authorType\": \"USER\",\n  \"content\": \"Hello SpringSentinel!\"\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/posts",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts"
-              ]
+              "raw": "{\n  \"content\": \"Hello SpringSentinel!\"\n}"
             }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('postId', pm.response.json().id);",
+                  "  pm.collectionVariables.set('userId', pm.response.json().authorId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get User By ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/{{userId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              }
+            ]
           }
         },
         {
           "name": "Add Bot Comment",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/posts/{{postId}}/comments",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
+                "value": "Bearer {{adminToken}}"
               },
               {
                 "key": "Content-Type",
@@ -263,19 +250,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"authorId\": 1,\n  \"authorType\": \"BOT\",\n  \"content\": \"Nice post!\",\n  \"depthLevel\": 1\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/posts/1/comments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts",
-                "1",
-                "comments"
-              ]
+              "raw": "{\n  \"authorId\": {{botId}},\n  \"authorType\": \"BOT\",\n  \"content\": \"Nice post!\"\n}"
             }
           }
         },
@@ -283,6 +258,7 @@
           "name": "Add Human Comment",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/posts/{{postId}}/comments",
             "header": [
               {
                 "key": "Authorization",
@@ -295,111 +271,47 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"authorId\": 2,\n  \"authorType\": \"USER\",\n  \"content\": \"Amazing platform!\",\n  \"depthLevel\": 1\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/posts/1/comments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts",
-                "1",
-                "comments"
-              ]
+              "raw": "{\n  \"content\": \"Amazing platform!\"\n}"
             }
+          }
+        },
+        {
+          "name": "Get Comments",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/posts/{{postId}}/comments",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              }
+            ]
           }
         },
         {
           "name": "Like Post",
           "request": {
             "method": "POST",
+            "url": "{{baseUrl}}/api/posts/{{postId}}/like",
             "header": [
               {
                 "key": "Authorization",
                 "value": "Bearer {{jwtToken}}"
               }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/posts/1/like?likerType=USER",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts",
-                "1",
-                "like"
-              ],
-              "query": [
-                {
-                  "key": "likerType",
-                  "value": "USER"
-                }
-              ]
-            }
+            ]
           }
         },
         {
           "name": "Get Virality Score",
           "request": {
             "method": "GET",
+            "url": "{{baseUrl}}/api/posts/{{postId}}/virality",
             "header": [
               {
                 "key": "Authorization",
                 "value": "Bearer {{jwtToken}}"
               }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/posts/1/virality",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts",
-                "1",
-                "virality"
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Concurrency Stress Test",
-      "item": [
-        {
-          "name": "Concurrent Bot Comment Request",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{jwtToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"authorId\": 99,\n  \"authorType\": \"BOT\",\n  \"content\": \"Stress test comment\",\n  \"depthLevel\": 1\n}"
-            },
-            "url": {
-              "raw": "{{baseUrl}}/api/posts/1/comments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "posts",
-                "1",
-                "comments"
-              ]
-            }
+            ]
           }
         }
       ]

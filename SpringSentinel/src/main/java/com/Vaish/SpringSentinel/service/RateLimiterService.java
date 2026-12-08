@@ -1,7 +1,7 @@
 package com.Vaish.SpringSentinel.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
@@ -11,7 +11,7 @@ import java.util.Collections;
 @RequiredArgsConstructor
 public class RateLimiterService {
 
-    private final RedisTemplate<String, String> redisTemplate;
+    private final StringRedisTemplate redisTemplate;
 
     private static final int MAX_REQUESTS_PER_MINUTE = 100;
 

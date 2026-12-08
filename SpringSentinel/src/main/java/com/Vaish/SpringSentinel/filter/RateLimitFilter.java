@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -32,9 +33,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        String ip = getClientIp(request);
-
-        if (rateLimiterService.isRateLimited(ip)) {
+        boolean blocked;
+        try {
+            // Only use the peer address. A client can forge X-Forwarded-For.
+            blocked = rateLimiterService.isRateLimited(request.getRemoteAddr());
+        } catch (DataAccessException ex) {
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            response.setContentType("application/json");
+            response.getWriter().write("""
+                    {"status":503,"message":"Rate limiter unavailable"}
+                    """);
+            return;
+        }
+        if (blocked) {
             response.setStatus(
                     HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType("application/json");
@@ -49,19 +60,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private boolean isPublicPath(String path) {
-        return path.startsWith("/api/auth")    ||
-                path.startsWith("/swagger-ui")  ||
+        return path.startsWith("/swagger-ui")  ||
                 path.startsWith("/v3/api-docs") ||
                 path.startsWith("/api-docs")    ||
                 path.startsWith("/webjars");
-    }
-
-    private String getClientIp(HttpServletRequest request) {
-        String forwarded =
-                request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

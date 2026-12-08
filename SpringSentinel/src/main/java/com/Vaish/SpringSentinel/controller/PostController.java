@@ -86,6 +86,7 @@ public class PostController {
     public ResponseEntity<List<Comment>> getComments(
             @Parameter(description = "Post ID", example = "1")
             @PathVariable Long postId) {
+        postService.requirePost(postId);
         return ResponseEntity.ok(
                 commentRepository.findByPostIdOrderByCreatedAtAsc(postId)
         );
@@ -95,7 +96,7 @@ public class PostController {
     @Operation(
             summary = "Add a comment",
             description = """
-            Bot comments trigger Redis guardrails:
+            Bot comments require ADMIN and an existing bot ID. Redis guardrails:
             - Horizontal Cap: max 100 bot replies/post
             - Vertical Cap: max depth 20
             - Cooldown Cap: same bot cannot hit same user in 10 mins
@@ -176,17 +177,8 @@ public class PostController {
             @Parameter(description = "Post ID", example = "1")
             @PathVariable Long postId) {
 
-        postRepository.findById(postId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Post not found"));
-
-        String score;
-        try {
-            score = redisService.getVirality(postId);
-        } catch (Exception e) {
-            score = "0";
-        }
-
+        postService.requirePost(postId);
+        String score = redisService.getVirality(postId);
         Map<String, String> response = new HashMap<>();
         response.put("postId", postId.toString());
         response.put("viralityScore",

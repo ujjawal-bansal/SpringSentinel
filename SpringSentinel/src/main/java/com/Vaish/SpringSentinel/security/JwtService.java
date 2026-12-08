@@ -24,7 +24,8 @@ public class JwtService {
 
     @PostConstruct
     public void init() {
-        if (secret == null || secret.length() < 32) {
+        if (expiration <= 0) throw new IllegalStateException("JWT_EXPIRATION must be positive");
+        if (secret == null || secret.isBlank() || secret.length() < 32) {
             throw new IllegalStateException(
                     "JWT secret must be at least 32 characters! " +
                             "Length: " +

@@ -1,18 +1,47 @@
 {
   "info": {
-    "name": "Stress Test",
+    "name": "Bot cooldown check",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "item": [{
-    "name": "Bot Comment Spam",
-    "request": {
-      "method": "POST",
-      "url": "http://localhost:8080/api/posts/1/comments",
-      "header": [{ "key": "Content-Type", "value": "application/json" }],
-      "body": {
-        "mode": "raw",
-        "raw": "{\"authorId\": {{$randomInt}}, \"authorType\": \"BOT\", \"content\": \"Spam!\", \"depthLevel\": 1}"
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "postId",
+      "value": ""
+    },
+    {
+      "key": "botId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Repeat bot reply",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/posts/{{postId}}/comments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"authorId\": {{botId}},\n  \"authorType\": \"BOT\",\n  \"content\": \"Nice post!\"\n}"
+        }
       }
     }
-  }]
+  ]
 }
