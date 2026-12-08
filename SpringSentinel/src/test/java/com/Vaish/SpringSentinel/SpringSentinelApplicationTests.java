@@ -9,6 +9,7 @@ import com.Vaish.SpringSentinel.service.RateLimiterService;
 import com.Vaish.SpringSentinel.service.RedisService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.*;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -39,6 +41,12 @@ class SpringSentinelApplicationTests {
     @Autowired StringRedisTemplate strings;
     @Autowired TransactionTemplate transactions;
     @Value("${ADMIN_PASSWORD}") String adminPassword;
+
+    @BeforeEach
+    void configureClient() {
+        // HttpURLConnection throws on streamed POSTs with 401 instead of returning the response.
+        http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+    }
 
     private JsonNode request(String path, String token, Object body, int expected) throws Exception {
         HttpHeaders headers = new HttpHeaders();
