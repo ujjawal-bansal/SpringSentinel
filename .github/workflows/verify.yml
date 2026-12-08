@@ -1,0 +1,35 @@
+name: Verify SpringSentinel
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: SpringSentinel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: SpringSentinel/pom.xml
+      - name: Run tests against PostgreSQL and Redis
+        run: |
+          export POSTGRES_USER=sentinel POSTGRES_DB=sentinel_test
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          export JWT_SECRET=$(openssl rand -hex 32) JWT_EXPIRATION=3600000
+          export ADMIN_PASSWORD=$(openssl rand -hex 16)
+          docker compose up -d --wait postgres redis
+          export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/$POSTGRES_DB
+          export SPRING_DATASOURCE_USERNAME=$POSTGRES_USER SPRING_DATASOURCE_PASSWORD=$POSTGRES_PASSWORD
+          export SPRING_DATA_REDIS_HOST=localhost SPRING_DATA_REDIS_PORT=6379
+          export SENTINEL_INTEGRATION=true
+          mvn -B -ntp verify
