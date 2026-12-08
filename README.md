@@ -1,6 +1,6 @@
 # 🛡️ SpringSentinel
 
-A high-performance Spring Boot microservice acting as a central API gateway and guardrail system for a social media platform. Built to handle massive concurrent bot interactions safely using Redis atomic operations.
+A Spring Boot REST API for social posts, human comments and admin-controlled bot replies. PostgreSQL stores accounts and content. Redis manages reply limits, likes, scores and notification queues.
 
 ---
 
@@ -19,7 +19,7 @@ A high-performance Spring Boot microservice acting as a central API gateway and 
 - [Redis Key Design](#redis-key-design)
 - [Thread Safety — How Atomic Locks Work](#thread-safety--how-atomic-locks-work)
 - [Test Cases](#test-cases)
-- [Race Condition Results](#race-condition-results)
+- [Concurrency Verification](#concurrency-verification)
 - [Postman Collection](#postman-collection)
 - [Future Improvements](#-future-improvements)
 
@@ -27,7 +27,7 @@ A high-performance Spring Boot microservice acting as a central API gateway and 
 
 # Overview
 
-SpringSentinel is a production-grade REST API backend that simulates a social media platform where both real users and AI bots can interact.
+SpringSentinel is a REST API backend that simulates a social media platform where both real users and AI bots can interact.
 
 The system uses a dual-database architecture:
 
@@ -87,7 +87,7 @@ The core challenges solved:
 │     PostController | UserController | BotController     │
 │              AuthController                             │
 │                                                         │
-│  Identity always resolved from JWT — never from body    │
+│  User identity from JWT, bot identity checked by ID     │
 └──────────────────────────┬──────────────────────────────┘
                            │
                            ▼
@@ -156,7 +156,7 @@ The core challenges solved:
 
 Maximum 100 bot replies per post.
 
-Implemented using atomic Redis Lua scripting — race condition proof.
+One Redis Lua script checks the reply limit and cooldown before reserving a slot.
 
 #### ✅ Vertical Cap
 
@@ -174,8 +174,8 @@ Same bot cannot interact with the same human's post more than once per 10 minute
 
 - ✅ 15-minute notification throttle
 - ✅ Pending notification queue
-- ✅ CRON sweeper every 5 minutes
-- ✅ Notification summarization
+- ✅ Scheduled sweep every 5 minutes after the cooldown expires
+- ✅ Notification summaries in the application log
 
 ---
 
@@ -214,29 +214,16 @@ id | username  | password | is_premium | role
 | Add comment | ✅ | ✅ |
 | View virality score | ✅ | ✅ |
 | View user profile | ✅ | ✅ |
+| Comment as a registered bot | ❌ 403 | ✅ |
 | Create bot | ❌ 403 | ✅ |
 | View bots | ❌ 403 | ✅ |
 | Promote user to ADMIN | ❌ 403 | ✅ |
 
 ## How Role is Assigned
 
-At registration, `isPremium` field determines the role:
+Public signup always creates a `USER`. Only the username and password are read. Fields such as `role`, `id`, `premium` and `isPremium` cannot grant privileges.
 
-```json
-{ "isPremium": false }  →  ROLE_USER
-{ "isPremium": true }   →  ROLE_ADMIN
-```
-
-> ⚠️ Note: The `isPremium` → ADMIN mapping is a temporary approach. A secure access-code-based system will replace this in a future update.
-
-## Hardcoded Admin
-
-One admin is seeded automatically on every startup:
-
-```
-username: admin
-password: admin123
-```
+The reserved account `admin` uses the password configured in `ADMIN_PASSWORD`. Changing this variable rotates the password on startup. Rotate `JWT_SECRET` too if old tokens must be revoked. Review existing admin accounts before upgrading a database that previously allowed self-promotion.
 
 ## Promoting a User to Admin
 
@@ -247,7 +234,7 @@ POST /api/users/{id}/promote
 Authorization: Bearer <admin_token>
 ```
 
-After promotion the user must **login again** to receive a new token with ADMIN role.
+The JWT filter reloads the role from PostgreSQL on each request. Promotion takes effect on the next request.
 
 ---
 
@@ -275,7 +262,7 @@ src/main/java/com/Vaish/SpringSentinel/
 │
 ├── repository/
 │   ├── UserRepository.java
-│   ├── BotRepository.java
+│   ├── BotRespository.java
 │   ├── PostRepository.java
 │   └── CommentRepository.java
 │
@@ -306,65 +293,33 @@ src/main/java/com/Vaish/SpringSentinel/
 
 # Getting Started
 
-## Prerequisites
-
-Install:
-
-- Docker Desktop
-
----
-
-## Clone Repository
+Install Docker with Compose v2. From a fresh checkout, run the following in a POSIX shell.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/SpringSentinel.git
-cd SpringSentinel
+git clone https://github.com/ujjawal-bansal/SpringSentinel.git
+cd SpringSentinel/SpringSentinel
+cp -n .env.example .env
 ```
 
----
+Fill the three blank values in `.env` with **different** random strings. Run `openssl rand -hex 32` separately for each one. Keep this file private.
 
-## Start Application
+| Setting | Requirement |
+|---|---|
+| `POSTGRES_PASSWORD` | Use the existing password when reusing a database volume |
+| `JWT_SECRET` | At least 32 characters |
+| `ADMIN_PASSWORD` | At least 12 characters and at most 72 UTF-8 bytes |
+| `JWT_EXPIRATION` | Positive lifetime in milliseconds, default 86400000 |
 
 ```bash
-docker-compose up --build
+docker compose up -d --build
+docker compose logs -f app
 ```
 
-API available at:
+Open [Swagger UI](http://localhost:8080/swagger-ui.html) once startup finishes. PostgreSQL and Redis listen on loopback ports 5432 and 6379 on the host. Stop local services using those ports or change the host-side ports in Compose.
 
-```
-http://localhost:8080
-```
-
-Swagger UI available at:
-
-```
-http://localhost:8080/swagger-ui.html
-```
-
----
-
-## Stop Application
-
-```bash
-docker-compose stop
-```
-
----
-
-## Rebuild After Changes
-
-```bash
-docker-compose down -v
-docker-compose up --build
-```
-
-> Use `-v` to wipe the Postgres volume when schema changes are involved (e.g. new columns).
-
----
+Use `docker compose down` to stop the stack and keep named volumes. Avoid `down -v` unless you intend to delete the stored data. PostgreSQL uses Hibernate schema update for local development. Back up existing volumes before switching versions. The previous version could drop tables on shutdown. The new configuration cannot recover already deleted data.
 
 # Swagger UI Testing
-
-Swagger UI is the easiest way to test all endpoints directly from the browser.
 
 ## Step 1 — Open Swagger
 
@@ -379,7 +334,7 @@ Call `POST /api/auth/login` with admin credentials:
 ```json
 {
   "username": "admin",
-  "password": "admin123"
+  "password": "<your ADMIN_PASSWORD>"
 }
 ```
 
@@ -389,10 +344,10 @@ Copy the `token` from the response.
 
 Click the **Authorize 🔒** button at the top right of Swagger UI.
 
-Paste the token and click **Authorize**.
+Paste only the token and click **Authorize**. Swagger adds the Bearer prefix.
 
 ```
-Bearer eyJhbGciOiJIUzI1NiJ9...
+eyJhbGciOiJIUzI1NiJ9...
 ```
 
 ## Step 4 — Test APIs
@@ -448,8 +403,7 @@ Authorization: Bearer <JWT_TOKEN>
 ```json
 {
   "username": "testuser",
-  "password": "test123",
-  "isPremium": false
+  "password": "test123"
 }
 ```
 
@@ -597,7 +551,7 @@ POST /api/posts/1/like
 Authorization: Bearer <user_token>
 ```
 
-No body required. Identity resolved from JWT.
+No body required. A second like by the same user returns success without increasing the score again.
 
 Response:
 
@@ -645,13 +599,14 @@ Post
 | Rule | Details |
 |---|---|
 | Top level comment | Send `parentCommentId: null` |
-| Reply to a comment | Send `parentCommentId: <comment_id>` |
+| Reply to a comment | The parent must exist on the same post |
+| Missing post | 404 for comments, likes and score reads |
 | depthLevel | Calculated server-side — never send this |
 | Max depth | 20 levels — returns 400 if exceeded |
 
 ## Why depthLevel Is Server-Side
 
-Previously clients sent `depthLevel` manually in the request body. This was a security flaw — any client could send `"depthLevel": 1` for every comment regardless of actual nesting, bypassing the vertical cap entirely.
+Previously clients sent `depthLevel` manually in the request body. This was a security flaw. any client could send `"depthLevel": 1` for every comment regardless of actual nesting, bypassing the vertical cap entirely.
 
 The fix: clients send only `parentCommentId`. The server looks up the parent comment's depth and calculates the new depth as `parent.depthLevel + 1`. The client can never manipulate this value — it is marked `@JsonProperty(access = READ_ONLY)` so it is ignored on input.
 
@@ -662,6 +617,7 @@ The fix: clients send only `parentCommentId`. The server looks up the parent com
 | Key Pattern | Purpose | TTL |
 |---|---|---|
 | `post:{id}:virality_score` | Real-time virality score | Permanent |
+| `post:{id}:likes` | Set of users who liked the post | Permanent |
 | `post:{id}:bot_count` | Bot reply counter | Permanent |
 | `cooldown:bot_{id}:human_{id}` | Bot-human cooldown | 10 minutes |
 | `notif_cooldown:user_{id}` | Notification throttle | 15 minutes |
@@ -672,63 +628,9 @@ The fix: clients send only `parentCommentId`. The server looks up the parent com
 
 # Thread Safety — How Atomic Locks Work
 
-## The Problem — Race Condition
+The Redis script reserves a reply slot and a ten-minute bot / post-author cooldown in one operation. Failed checks leave both keys unchanged. A PostgreSQL rollback releases the reservation and removes only the matching cooldown. Scores and notifications run after commit.
 
-Naive implementation:
-
-```java
-Long count = redisTemplate.increment(key);
-
-if (count > 100) {
-    reject();
-}
-```
-
-Race condition:
-
-```text
-Thread A reads → 99
-Thread B reads → 99
-
-Both pass the check
-Both increment
-Final count = 101  ← data corruption
-```
-
----
-
-## Redis Lua Script Solution
-
-```lua
-local current = tonumber(redis.call('GET', KEYS[1])) or 0
-
-if current < tonumber(ARGV[1]) then
-    redis.call('INCR', KEYS[1])
-    return 1
-else
-    return 0
-end
-```
-
-Redis executes Lua scripts atomically — no other command can execute between the CHECK and INCREMENT. Out of 200 concurrent requests, exactly 100 will pass.
-
-## Rollback on Failure
-
-If Redis guardrails pass but PostgreSQL save fails, both Redis keys are rolled back:
-
-```text
-1. Redis horizontal cap check    ← gatekeeper
-2. Redis cooldown check          ← gatekeeper
-3. PostgreSQL save               ← only if both pass
-   └── on failure:
-       decrementBotCount()       ← rollback
-       removeCooldown()          ← rollback
-4. Redis virality update         ← only on success
-```
-
-This ensures Redis and PostgreSQL never go out of sync.
-
----
+PostgreSQL and Redis have separate durability guarantees. A process crash between operations can still leave a stale reservation or a missing score. Check the logs and reconcile the stores after an outage.
 
 # Test Cases
 
@@ -737,7 +639,7 @@ This ensures Redis and PostgreSQL never go out of sync.
 | TC | Test | Expected |
 |---|---|---|
 | TC-01 | Register user (isPremium: false) | 200 OK, role: USER |
-| TC-02 | Register user (isPremium: true) | 200 OK, role: ADMIN |
+| TC-02 | Register with premium or ADMIN fields | 200 OK, role: USER |
 | TC-03 | Duplicate username | 409 Conflict |
 | TC-04 | Login success | JWT token + role |
 | TC-05 | Wrong password | 401 Unauthorized |
@@ -794,69 +696,24 @@ This ensures Redis and PostgreSQL never go out of sync.
 
 | TC | Test | Expected |
 |---|---|---|
-| TC-24 | 200 concurrent bot requests | Exactly 100 allowed, 100 → 429 |
+| TC-24 | 200 service calls with distinct bots | Exactly 100 allowed, 100 → 429 |
 
 ---
 
-# Race Condition Results
+# Concurrency Verification
 
-Stress test using Newman CLI:
+Run `mvn test` with Java 21 for the unit tests. The integration suite runs when `SENTINEL_INTEGRATION=true` and requires disposable PostgreSQL and Redis instances. See [the workflow](.github/workflows/verify.yml) for the environment and commands. Integration tests create accounts, bots and posts.
 
-```bash
-newman run stress-test.json -n 200
-```
-
-| Check | Result |
-|---|---|
-| Redis bot_count | ✅ Exactly 100 |
-| PostgreSQL comments | ✅ Exactly 100 |
-| Over-limit requests | ✅ Returned 429 |
-| Race conditions | ✅ Zero |
-
-### Verify Manually
-
-Check Redis:
-
-```bash
-docker exec -it springsentinel_redis redis-cli
-GET post:1:bot_count
-```
-
-Check PostgreSQL:
-
-```bash
-docker exec -it springsentinel_postgres psql -U postgres -d springsentinel
-SELECT COUNT(*) FROM comments WHERE post_id = 1 AND author_type = 'BOT';
-```
-
-Both should return exactly `100`.
-
----
+The service test submits 200 replies from distinct bots with a 16-thread pool. It checks for 100 successful replies, 100 limit rejections, 100 database rows and matching Redis counters. It calls the service directly so the HTTP rate limiter cannot mask the result. The separate restart check recreates the containers with named volumes and verifies login, comments, post access, score and duplicate-like handling.
 
 # Postman Collection
 
-Import `SpringSentinel.postman_collection.json` into Postman.
+Import [the collection](SpringSentinel/SpringSentinel.postman_collection.json), set the local `adminPassword` variable, and run requests in order. Login and create requests save the tokens and IDs for later steps. Keep credentials and tokens out of exported collections.
 
-## Import Steps
-
-1. Open Postman
-2. Click **Import**
-3. Upload `SpringSentinel.postman_collection.json`
-4. Tokens are auto-saved via test scripts — no manual copy-paste needed
-
-## Collection Variables
-
-| Variable | Saved by | Used by |
-|---|---|---|
-| `user_token` | Register/Login User | All user requests |
-| `admin_token` | Login Admin | All admin requests |
-| `other_token` | Register/Login Second User | Multi-user tests |
-
----
+[The repeat-request example](SpringSentinel/stress-test.json) takes `adminToken`, `postId` and `botId` for an existing bot and post. Reusing the same pair tests the cooldown. It does not measure parallel throughput.
 
 # 🔮 Future Improvements
 
-- [ ] Replace `isPremium` ADMIN assignment with secure access-code system
 - [ ] Real push notifications (WebSocket / FCM)
 - [ ] AI moderation pipeline
 - [ ] Trending feed generation

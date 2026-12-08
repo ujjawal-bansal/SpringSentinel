@@ -88,6 +88,38 @@ class SpringSentinelApplicationTests {
     }
 
     @Test
+    void duplicateRegistrationAndDeletedUserTokensAreRejected() throws Exception {
+        String name = UUID.randomUUID().toString();
+        var credentials = Map.of("username", name, "password", "example123");
+        String token = request("auth/register", null, credentials, 200).get("token").asText();
+        request("auth/register", null, credentials, 409);
+        request("auth/login", null, credentials, 200);
+        users.delete(users.findByUsername(name).orElseThrow());
+        request("posts", token, null, 401);
+    }
+
+    @Test
+    void clientIdsCannotOverwriteContentAndNestingStopsAtTwenty() throws Exception {
+        String token = signup();
+        var first = request("posts", token, Map.of("content", "original"), 200);
+        long id = first.get("id").asLong();
+        var another = request("posts", token, Map.of("id", id, "authorId", -1, "content", "new"), 200);
+        assertThat(another.get("id").asLong()).isNotEqualTo(id);
+        assertThat(another.get("authorId")).isEqualTo(first.get("authorId"));
+        String path = "posts/" + id + "/comments";
+        long parent = request(path, token, Map.of("content", "root"), 200).get("id").asLong();
+        for (int depth = 1; depth <= 20; depth++) {
+            var next = request(path, token, Map.of("id", parent, "depthLevel", 0,
+                    "content", "child", "parentCommentId", parent), 200);
+            assertThat(next.get("id").asLong()).isNotEqualTo(parent);
+            assertThat(next.get("depthLevel").asInt()).isEqualTo(depth);
+            parent = next.get("id").asLong();
+        }
+        request(path, token, Map.of("content", "too deep", "parentCommentId", parent), 400);
+        assertThat(comments.findByPostIdOrderByCreatedAtAsc(id)).hasSize(21);
+    }
+
+    @Test
     void missingPostsAndInvalidParentsHaveNoSideEffects() throws Exception {
         String user = signup();
         var message = Map.of("content", "reply");
