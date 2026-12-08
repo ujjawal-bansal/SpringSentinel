@@ -1,6 +1,7 @@
 package com.Vaish.SpringSentinel.security;
 
 import com.Vaish.SpringSentinel.repository.UserRepository;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -58,24 +59,22 @@ public class JwtFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring(7);
 
-        // ── Invalid token ────────────────────────────────────────
-        if (!jwtService.isTokenValid(token)) {
-            response.setStatus(
-                    HttpServletResponse.SC_UNAUTHORIZED);
+        String username;
+        try {
+            username = jwtService.extractUsername(token);
+        } catch (JwtException | IllegalArgumentException ex) {
+            username = null;
+        }
+        var user = username == null || username.isBlank() ? null
+                : userRepository.findByUsername(username).orElse(null);
+        if (user == null) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json");
-            response.getWriter().write(
-                    "{\"status\":401,\"message\":" +
-                            "\"Invalid or expired token\"}"
-            );
+            response.getWriter().write("""
+                    {"status":401,"message":"Invalid or expired token"}
+                    """);
             return;
         }
-
-        // ── Valid token → load user → set auth ───────────────────
-        String username = jwtService.extractUsername(token);
-
-        var user = userRepository
-                .findByUsername(username)
-                .orElseThrow();
 
         var authority = new SimpleGrantedAuthority(
                 "ROLE_" + user.getRole().name()

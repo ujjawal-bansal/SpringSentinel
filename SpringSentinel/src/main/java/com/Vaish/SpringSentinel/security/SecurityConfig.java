@@ -63,11 +63,11 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(
-                        rateLimitFilter,
+                        jwtFilter,
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(
-                        jwtFilter,
-                        RateLimitFilter.class);
+                        rateLimitFilter,
+                        JwtFilter.class);
 
         return http.build();
     }

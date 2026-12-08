@@ -1,174 +1,121 @@
 package com.Vaish.SpringSentinel.service;
 
-import com.Vaish.SpringSentinel.model.Comment;
-import com.Vaish.SpringSentinel.model.Post;
-import com.Vaish.SpringSentinel.model.User;
-import com.Vaish.SpringSentinel.repository.CommentRepository;
-import com.Vaish.SpringSentinel.repository.PostRepository;
-import com.Vaish.SpringSentinel.repository.UserRepository;
+import com.Vaish.SpringSentinel.model.*;
+import com.Vaish.SpringSentinel.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PostService {
-
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
+    private final BotRespository botRepository;
     private final RedisService redisService;
     private final NotificationService notificationService;
 
     private static final int MAX_BOT_REPLIES = 100;
     private static final int MAX_DEPTH = 20;
 
-    // ── Resolve user from JWT username ───────────────────────────
     private User resolveUser(String username) {
         return userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "User not found: " + username));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown user"));
     }
 
-    // ── Calculate depth from parent comment ──────────────────────
-    private int calculateDepth(Long parentCommentId) {
-        if (parentCommentId == null) return 0;
-        Comment parent = commentRepository
-                .findById(parentCommentId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Parent comment not found"));
+    public Post requirePost(Long postId) {
+        return postRepository.findById(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+    }
+
+    private int calculateDepth(Long postId, Long parentId) {
+        if (parentId == null) return 0;
+        Comment parent = commentRepository.findById(parentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Parent comment not found"));
+        if (!postId.equals(parent.getPostId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parent belongs to another post");
+        }
+        if (parent.getDepthLevel() >= MAX_DEPTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Max comment depth of 20 exceeded");
+        }
         return parent.getDepthLevel() + 1;
     }
 
-    // ============================================================
-    // CREATE POST
-    // ============================================================
-
     public Post createPost(Post post, String username) {
-        User caller = resolveUser(username);
-        post.setAuthorId(caller.getId());
+        post.setAuthorId(resolveUser(username).getId());
         post.setAuthorType("USER");
         return postRepository.save(post);
     }
 
-    // ============================================================
-    // ADD COMMENT
-    // ============================================================
-
     @Transactional
-    public Comment addComment(
-            Long postId,
-            Comment comment,
-            String username) {
-
-        comment.setPostId(postId);
-
-        // ── Calculate depth server-side ──────────────────────────
-        int depth = calculateDepth(
-                comment.getParentCommentId()
-        );
-        comment.setDepthLevel(depth);
-
-        boolean isBot = "BOT".equalsIgnoreCase(
-                comment.getAuthorType()
-        );
-
-        // ========================================================
-        // BOT COMMENT FLOW
-        // ========================================================
-
-        if (isBot) {
-
-            // ── 1. Depth Check ───────────────────────────────────
-            if (depth > MAX_DEPTH) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Max comment depth of 20 exceeded");
-            }
-
-            // ── 2. Fetch Post ────────────────────────────────────
-            Post post = postRepository.findById(postId)
-                    .orElseThrow(() ->
-                            new ResponseStatusException(
-                                    HttpStatus.NOT_FOUND,
-                                    "Post not found"));
-
-            Long humanId = post.getAuthorId();
-
-            // ── 3. Horizontal Cap (Lua atomic) ───────────────────
-            boolean allowed = redisService
-                    .tryIncrementBotCount(postId, MAX_BOT_REPLIES);
-
-            if (!allowed) {
-                throw new ResponseStatusException(
-                        HttpStatus.TOO_MANY_REQUESTS,
-                        "Post bot reply limit of 100 reached");
-            }
-
-            // ── 4. Cooldown Check (atomic setIfAbsent) ───────────
-            boolean cooldownAcquired = redisService
-                    .trySetCooldown(comment.getAuthorId(), humanId);
-
-            if (!cooldownAcquired) {
-                redisService.decrementBotCount(postId);
-                throw new ResponseStatusException(
-                        HttpStatus.TOO_MANY_REQUESTS,
-                        "Bot cooldown active for this user");
-            }
-
-            // ── 5. Save to DB ────────────────────────────────────
-            Comment saved;
-            try {
-                saved = commentRepository.save(comment);
-            } catch (Exception e) {
-                redisService.decrementBotCount(postId);
-                redisService.removeCooldown(
-                        comment.getAuthorId(), humanId);
-                throw e;
-            }
-
-            // ── 6. Update Virality (+1 bot reply) ────────────────
-            redisService.incrementVirality(postId, 1);
-
-            // ── 7. Trigger Notification ──────────────────────────
-            notificationService.handleBotInteraction(
-                    humanId,
-                    "Bot " + comment.getAuthorId()
-                            + " replied to your post");
-
-            return saved;
-        }
-
-        // ========================================================
-        // HUMAN COMMENT FLOW
-        // ========================================================
-
-        // ── Depth check for humans too ───────────────────────────
-        if (depth > MAX_DEPTH) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Max comment depth of 20 exceeded");
-        }
-
+    public Comment addComment(Long postId, Comment comment, String username) {
         User caller = resolveUser(username);
-        comment.setAuthorId(caller.getId());
-        comment.setAuthorType("USER");
+        boolean bot = "BOT".equalsIgnoreCase(comment.getAuthorType());
+        if (bot && caller.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only admins can post as a bot");
+        }
+        Post post = requirePost(postId);
+        comment.setPostId(postId);
+        comment.setDepthLevel(calculateDepth(postId, comment.getParentCommentId()));
 
-        Comment saved = commentRepository.save(comment);
-        redisService.incrementVirality(postId, 50);
+        if (bot) {
+            Long botId = comment.getAuthorId();
+            if (botId == null || botId <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A positive bot ID is required");
+            }
+            if (!botRepository.existsById(botId)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Bot not found");
+            }
+            comment.setAuthorType("BOT");
+            reserveReply(postId, botId, post.getAuthorId());
+        } else {
+            if (comment.getAuthorType() != null && !"USER".equalsIgnoreCase(comment.getAuthorType())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Author type must be USER or BOT");
+            }
+            comment.setAuthorId(caller.getId());
+            comment.setAuthorType("USER");
+        }
+        Comment saved = commentRepository.saveAndFlush(comment);
+        // Only committed comments contribute to scores and notifications.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    redisService.incrementVirality(postId, bot ? 1 : 50);
+                    if (bot) {
+                        notificationService.handleBotInteraction(post.getAuthorId(),
+                                "Bot " + saved.getAuthorId() + " replied to your post");
+                    }
+                } catch (RuntimeException ex) {
+                    log.error("Redis update failed after committing comment {}", saved.getId(), ex);
+                }
+            }
+        });
         return saved;
     }
 
-    // ============================================================
-    // LIKE POST
-    // ============================================================
+    private void reserveReply(Long postId, Long botId, Long humanId) {
+        String token = redisService.reserveBotReply(postId, botId, humanId, MAX_BOT_REPLIES);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    redisService.releaseBotReply(postId, botId, humanId, token);
+                }
+            }
+        });
+    }
 
     public void likePost(Long postId, String username) {
-        resolveUser(username);
-        redisService.incrementVirality(postId, 20);
+        User caller = resolveUser(username);
+        requirePost(postId);
+        redisService.likeOnce(postId, caller.getId());
     }
 }

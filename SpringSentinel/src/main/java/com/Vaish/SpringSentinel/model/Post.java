@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 @Data
 public class Post {
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -32,6 +33,7 @@ public class Post {
     @Column(columnDefinition = "TEXT")
     private String content;
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 }

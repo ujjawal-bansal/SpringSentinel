@@ -24,14 +24,10 @@ public class SwaggerConfig {
                     High-performance API gateway with Redis guardrails.
 
                     ### How to authenticate:
-                    1. Call **/api/auth/login** (admin/admin123)
+                    1. Call **/api/auth/login** with your configured credentials
                     2. Copy the token from response
                     3. Click **Authorize 🔒** above
                     4. Paste token and click Authorize
-
-                    ### Default Admin Credentials:
-                    - username: **admin**
-                    - password: **admin123**
 
                     ### Redis Guardrails:
                     - **Horizontal Cap** — Max 100 bot replies per post
@@ -46,7 +42,7 @@ public class SwaggerConfig {
                         .contact(new Contact()
                                 .name("SpringSentinel")
                                 .email("kumareklavya744@email.com")
-                                .url("https://github.com/Eklavya0604/SpringSentinel")))
+                                .url("https://github.com/ujjawal-bansal/SpringSentinel")))
                 .addSecurityItem(new SecurityRequirement()
                         .addList("Bearer Authentication"))
                 .components(new Components()
