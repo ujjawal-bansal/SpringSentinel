@@ -2,10 +2,12 @@ name: Verify SpringSentinel
 on:
   push:
   pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -33,3 +35,5 @@ jobs:
           export SPRING_DATA_REDIS_HOST=localhost SPRING_DATA_REDIS_PORT=6379
           export SENTINEL_INTEGRATION=true
           mvn -B -ntp verify
+          docker compose up -d --build app
+          python3 scripts/restart_check.py

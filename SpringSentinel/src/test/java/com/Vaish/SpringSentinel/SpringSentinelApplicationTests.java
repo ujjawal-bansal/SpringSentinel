@@ -5,6 +5,7 @@ import com.Vaish.SpringSentinel.model.Comment;
 import com.Vaish.SpringSentinel.model.Post;
 import com.Vaish.SpringSentinel.repository.*;
 import com.Vaish.SpringSentinel.service.PostService;
+import com.Vaish.SpringSentinel.service.RateLimiterService;
 import com.Vaish.SpringSentinel.service.RedisService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,6 +34,7 @@ class SpringSentinelApplicationTests {
     @Autowired BotRespository bots;
     @Autowired CommentRepository comments;
     @Autowired PostService service;
+    @Autowired RateLimiterService limits;
     @Autowired RedisService redis;
     @Autowired StringRedisTemplate strings;
     @Autowired TransactionTemplate transactions;
@@ -113,6 +115,26 @@ class SpringSentinelApplicationTests {
         request(path + "like", user, Map.of(), 200);
         assertThat(request(path + "virality", user, null, 200).path("viralityScore").asText()).isEqualTo("71");
         assertThat(strings.opsForValue().get("post:" + id + ":bot_count")).isEqualTo("1");
+    }
+
+    @Test
+    void summariesWaitForCooldownAndClaimTheQueueOnce() {
+        Long id = -Math.abs(UUID.randomUUID().getLeastSignificantBits());
+        assertThat(redis.trySetNotificationCooldown(id)).isTrue();
+        redis.pushPendingNotification(id, "first");
+        assertThat(redis.popAllPendingNotifications(id)).isEmpty();
+        strings.delete("notif_cooldown:user_" + id);
+        assertThat(redis.popAllPendingNotifications(id)).containsExactly("first");
+        assertThat(redis.isNotificationCooldownActive(id)).isTrue();
+        assertThat(redis.popAllPendingNotifications(id)).isEmpty();
+    }
+
+    @Test
+    void rateLimiterRejectsRequest101AndExpiresTheKey() {
+        String ip = "test-" + UUID.randomUUID();
+        for (int i = 0; i < 100; i++) assertThat(limits.isRateLimited(ip)).isFalse();
+        assertThat(limits.isRateLimited(ip)).isTrue();
+        assertThat(strings.getExpire("rate_limit:" + ip)).isBetween(1L, 60L);
     }
 
     private Bot bot() {

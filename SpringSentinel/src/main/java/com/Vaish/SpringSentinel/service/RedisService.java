@@ -6,12 +6,11 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
-
-import java.util.Collections;
-import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+
 import java.util.HashSet;
+import java.util.UUID;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -46,18 +45,15 @@ public class RedisService {
             return 0
             """, Long.class);
 
-    private static final DefaultRedisScript<List> POP_NOTIFS_SCRIPT;
-
-    static {
-        POP_NOTIFS_SCRIPT = new DefaultRedisScript<>();
-        POP_NOTIFS_SCRIPT.setScriptText(
-                "local messages = " +
-                        "redis.call('LRANGE', KEYS[1], 0, -1) " +
-                        "redis.call('DEL', KEYS[1]) " +
-                        "return messages"
-        );
-        POP_NOTIFS_SCRIPT.setResultType(List.class);
-    }
+    private static final DefaultRedisScript<List> POP_NOTIFS_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('EXISTS', KEYS[2]) == 1 then return {} end
+            local messages = redis.call('LRANGE', KEYS[1], 0, -1)
+            if #messages > 0 then
+                redis.call('SET', KEYS[2], '1', 'EX', 900)
+                redis.call('DEL', KEYS[1])
+            end
+            return messages
+            """, List.class);
 
     // ── Virality ─────────────────────────────────────────────────
     public void incrementVirality(Long postId, int points) {
@@ -121,8 +117,7 @@ public class RedisService {
     public List<String> popAllPendingNotifications(Long userId) {
         List<String> result = redisTemplate.execute(
                 POP_NOTIFS_SCRIPT,
-                Collections.singletonList(
-                        "user:" + userId + ":pending_notifs")
+                List.of("user:" + userId + ":pending_notifs", "notif_cooldown:user_" + userId)
         );
         return result != null ? result : List.of();
     }
